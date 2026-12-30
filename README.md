@@ -11,14 +11,6 @@
 
 --------------
 
-> ⚠️ **Bieżące wydanie jest wersją BETA.**
-> SafePad jako projekt jest rozwijany aktywnie i stabilnie, natomiast obecny
-> numer wydania to build beta — może zawierać błędy, w tym teoretycznie takie,
-> które mogłyby prowadzić do utraty danych (np. przy operacjach na
-> zaszyfrowanych folderach). **Zawsze trzymaj kopię zapasową** ważnych plików
-> przed ich zaszyfrowaniem lub odszyfrowaniem tym narzędziem. Zgłoszenia
-> błędów i feedback są bardzo mile widziane — pomagają uczynić kolejne
-> wydania stabilniejszymi.
 
 **SafePad** to bezpieczny, szyfrowany edytor tekstu napisany w Pythonie przy użyciu biblioteki PyQt6. Aplikacja przechowuje Twoje notatki w zaszyfrowanym formacie, używając nowoczesnych algorytmów kryptograficznych, aby zapewnić ich prywatność.
 
