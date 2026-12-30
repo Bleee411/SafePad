@@ -1,66 +1,95 @@
-# SafePad 🔒
+<div align="center">
+  <img src="icons/safe.ico" alt="SafePad Logo" width="96" height="96" />
+  <h1>SafePad 🔒</h1>
+  <p><strong>Bezpieczny, szyfrowany edytor tekstu i notatnik oparty na PyQt6</strong></p>
 
---------------
+  ![License: MIT](https://img.shields.io/badge/MIT-green?style=for-the-badge)
+  ![Python](https://img.shields.io/badge/Python-FFD43B?style=for-the-badge&logo=python&logoColor=blue)
+  ![Platform](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)
+  ![Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+  ![Status](https://img.shields.io/badge/Status-Active-brightgreen?style=for-the-badge)
+</div>
 
-![License: MIT](https://img.shields.io/badge/MIT-green?style=for-the-badge)
-![Python](https://img.shields.io/badge/Python-FFD43B?style=for-the-badge&logo=python&logoColor=blue)
-![Platform](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)
-![Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
-![Status](https://img.shields.io/badge/Status-Active-brightgreen?style=for-the-badge)
-![Release](https://img.shields.io/badge/Bieżące_wydanie-Beta-orange?style=for-the-badge)
+---
 
---------------
+**SafePad** to niezależny, szyfrowany edytor tekstu napisany w Pythonie przy użyciu biblioteki **PyQt6**. Aplikacja przechowuje Twoje notatki i pliki w bezpiecznym, zaszyfrowanym formacie, wykorzystując nowoczesne algorytmy kryptograficzne, aby zapewnić pełną prywatność i integralność danych.
 
+## ✨ Kluczowe Funkcje
 
-**SafePad** to bezpieczny, szyfrowany edytor tekstu napisany w Pythonie przy użyciu biblioteki PyQt6. Aplikacja przechowuje Twoje notatki w zaszyfrowanym formacie, używając nowoczesnych algorytmów kryptograficznych, aby zapewnić ich prywatność.
+- **Silne szyfrowanie plików:** Dane są szyfrowane przy użyciu **AES-256 w trybie GCM** (AEAD), co gwarantuje zarówno poufność, jak i integralność zapisanych treści.
+- **Bezpieczne wyprowadzanie kluczy (Argon2ID):** Hasła użytkowników są przekształcane w klucze szyfrujące przy pomocy **Argon2ID** — nowoczesnego algorytmu odpornego na ataki sprzętowe (zamiast starszych rozwiązań pokroju PBKDF2).
+- **Wbudowany benchmark Argon2ID:** Możliwość automatycznego dobrania parametrów pamięci, iteracji oraz wątków do wydajności Twojego komputera.
+- **Tryb sejfu:** Przechowywanie i edycja wielu notatek wewnątrz jednego zaszyfrowanego sejfu z wyraźnym oznaczeniem statusu na pasku stanu.
+- **Szyfrowanie i deszyfrowanie folderów:** Szybkie zabezpieczanie całych katalogów bezpośrednio z menu aplikacji.
+- **Ochrona przed atakami brute-force:** Aplikacja blokuje możliwość logowania na określony czas po zbyt wielu nieudanych próbach wpisania hasła.
+- **Wsparcie dla obrazów:** Bezpieczne wstawianie i przechowywanie grafik bezpośrednio w notatkach.
+- **Kopie zapasowe z własnym hasłem:** Możliwość konfiguracji dedykowanego hasła dla kopii zapasowych.
+- **Wielojęzyczność i tryb ciemny:** Obsługa wielu języków z poziomu ustawień oraz industrialny, ciemny motyw interfejsu.
+- **Automatyczne aktualizacje i migracja:** System aktualizacji oparty na **PyUpdater** oraz narzędzie do migracji plików zaszyfrowanych w starszych wersjach SafePad.
 
-## Kluczowe Funkcje
+## 🛠️ Stos Technologiczny
 
-* **Silne Szyfrowanie Plików:** Pliki są szyfrowane przy użyciu **AES-256 w trybie GCM** (AEAD), co zapewnia zarówno poufność, jak i integralność danych.
-* **Bezpieczne Wyprowadzanie Kluczy:** Hasła użytkowników są przekształcane w klucze szyfrujące przy użyciu **Argon2ID**, nowoczesnego i odpornego na ataki algorytmu (zamiast starszych, jak PBKDF2).
-* **Szyfrowanie Folderów:** Możliwość szyfrowania i deszyfrowania całych folderów.
-* **Ochrona Brute-Force:** Aplikacja blokuje się na określony czas po zbyt wielu nieudanych próbach logowania.
-* **Wsparcie dla Obrazów:** Możliwość wstawiania i bezpiecznego przechowywania obrazów bezpośrednio w notatkach.
-* **Automatyczne Aktualizacje:** Wbudowany system aktualizacji oparty na **PyUpdater** informuje o nowych wersjach i automatycznie je instaluje.
-* **Niestandardowy Motyw:** Ciemny motyw "Amber Night" zapewniający komfortową pracę.
-* **Narzędzie Migracji:** Pozwala na aktualizację plików zaszyfrowanych w starszych wersjach aplikacji.
-
-
-
-## Stos Technologiczny
-
-* **Framework GUI:** PyQt6
-* **Kryptografia:** `cryptography` (dla AES-GCM), `argon2-cffi`
-* **Obsługa Obrazów:** `Pillow` 
-* **Kompilacja:** `PyInstaller`
+- **Język:** Python 3
+- **Framework GUI:** PyQt6
+- **Kryptografia:** `cryptography` (AES-256-GCM), `argon2-cffi` (Argon2ID)
+- **Obsługa obrazów:** `Pillow`
+- **Kompilacja:** `PyInstaller`
 
 ## 🌍 Platformy
-- 🪟 Windows — pełne wsparcie  
-- 🐧 Linux — Pełne wsparcie na Debianie 13 (Testowane na Debianie 13)  
 
-## 🚧 Status projektu
+- 🪟 **Windows** — pełne wsparcie
+- 🐧 **Linux** — pełne wsparcie na Debianie 13
 
-SafePad znajduje się obecnie w fazie **beta**. Oznacza to:
+## 🚀 Instalacja i uruchomienie
 
-* Podstawowe funkcje (szyfrowanie/deszyfrowanie plików i folderów, edycja notatek) działają i są testowane, ale nie przeszły jeszcze pełnego, długoterminowego audytu w warunkach produkcyjnych.
-* Format zapisu plików oraz sposób wyprowadzania kluczy mogą jeszcze ulec zmianom między wydaniami beta (staramy się zachowywać kompatybilność wsteczną, ale nie jest to gwarantowane na tym etapie).
-* Błędy są aktywnie zgłaszane i naprawiane — zalecane jest korzystanie z najnowszej dostępnej wersji.
-* Stabilne wydanie 1.0 pojawi się po zakończeniu szerszych testów.
+1. **Sklonuj repozytorium:**
+   ```bash
+   git clone https://github.com/twoj-uzytkownik/SafePad.git
+   cd SafePad
+   ```
 
-Jeśli znajdziesz błąd lub coś nie działa zgodnie z oczekiwaniami, otwórz proszę **Issue** w repozytorium.
+2. **Utwórz i aktywuj środowisko wirtualne:**
+   ```bash
+   python3 -m venv .venv
+   # Linux / macOS:
+   source .venv/bin/activate
+   # Windows (PowerShell):
+   .venv\Scripts\Activate.ps1
+   ```
 
-## Licencja
+3. **Zainstaluj wymagane zależności:**
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-Ten projekt jest udostępniany na licencji [MIT](https://choosealicense.com/licenses/mit/) - zobacz plik `LICENSE`, aby uzyskać szczegółowe informacje.
+4. **Uruchom aplikację:**
+   ```bash
+   python main.py
+   ```
 
-## Disclaimer
+## ⌨️ Skróty klawiszowe
+
+| Skrót | Działanie |
+| :--- | :--- |
+| `Ctrl + N` | Nowa notatka |
+| `Ctrl + O` | Otwórz plik |
+| `Ctrl + S` | Zapisz plik / wpis w sejfie |
+| `Ctrl + Z` / `Ctrl + Y` | Cofnij / Ponów |
+| `Ctrl + X` / `C` / `V` | Wytnij / Kopiuj / Wklej |
+| `Ctrl + A` | Zaznacz wszystko |
+| `F11` | Przełącz tryb pełnoekranowy |
+| `Esc` | Wyjście z trybu pełnoekranowego |
+
+## 📂 Zasoby
+
+- `icons/file.ico` — główna ikona aplikacji SafePad.
+
+## 📄 Licencja
+
+Ten projekt jest udostępniany na licencji [MIT](https://choosealicense.com/licenses/mit/) — zobacz plik `LICENSE`, aby uzyskać szczegółowe informacje.
+
+## ⚠️ Disclaimer
 
 > **Uwaga:**  
-> Ten projekt SafePad (autorstwa szofer) jest niezależnym notatnikiem szyfrującym  
-> napisanym w Pythonie na licencji MIT.  
+> Ten projekt SafePad (autorstwa szofer) jest niezależnym notatnikiem szyfrującym napisanym w Pythonie na licencji MIT.  
 > Nie jest powiązany z żadnym innym projektem o tej samej nazwie.
->
-> To oprogramowanie jest dostarczane w fazie **beta**, "tak jak jest" (as-is),
-> bez żadnych gwarancji. Autor nie ponosi odpowiedzialności za utratę danych
-> wynikającą z korzystania z tej aplikacji. Używaj na własną odpowiedzialność
-> i zawsze zachowuj kopie zapasowe ważnych plików.
