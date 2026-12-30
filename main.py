@@ -2,7 +2,7 @@
 SafePad
 Autor: Szofer
 Licencja: MIT
-Wersja: 2.2.3-RC_1
+Wersja: 2.2.3
 """
 
 import sys
@@ -19,26 +19,17 @@ from PyQt6.QtWidgets import (QApplication, QMessageBox, QFileDialog, QInputDialo
 from PyQt6.QtGui import QIcon
 import ctypes
 
-from others.languages import LanguageManager
-from gui.ui import SafePadGUI, ask_password
-from crypto.encryption_decryption import EncryptionCEO, Registryconf, VaultFormat
+from src.others.languages import LanguageManager
+from src.gui.ui import SafePadGUI, ask_password
+from src.crypto.encryption_decryption import EncryptionCEO, Registryconf, VaultFormat
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pyserpent import serpent_cbc_encrypt, serpent_cbc_decrypt
-from others.others import secure_delete, check_password_requirements
+from src.others.others import secure_delete, check_password_requirements
 
 ctypes.windll.shell32.SHChangeNotify(0x08000000, 0x0000, None, None) 
 
-APP_VERSION = "2.2.3-RC_1"
+APP_VERSION = "2.2.3"
 AUTHOR = "Szofer"
-
-# NOTE: kiedyś tutaj istniała jedna stała DEFAULT_BACKUP_PASSWORD zawierająca
-# stałe domyslne hasło które nie chroniło kopi zapasowych. Ponieważ kod jest publiczny 
-# to "domyślne" hasło tak samo było publiczne, więc "zaszyfrowane" 
-# Automatyczne zapisywanie sesji kopiowej było praktycznie niechronione dla każdego użytkownika, który 
-# nie ustawił własnego hasła do kopii zapasowej. Został usunięty – zobacz 
-# SafePadApp.load_backup_password(), która teraz generuje unikalny losowy obraz 
-# hasło na instalację (chronione w spoczynku przez Windows DPAPI w 
-# Registryconf.save_backup_password) zamiast wspólnego sekretu wpisanego w nego kod zródłowy.
 
 
 class _WorkerCancelled(Exception):
@@ -116,16 +107,18 @@ class FolderEncryptWorker(QThread):
             # Generuj klucze i parametry dla AES
             aes_salt = os.urandom(self.crypto.SALT_SIZE)
             aes_nonce_base = os.urandom(self.crypto.NONCE_SIZE)
-            aes_key = self.crypto.generate_key(self.password, aes_salt)
+            params = dict(self.crypto.argon_params)
+            aes_key = self.crypto.generate_key(self.password, aes_salt, params)
             
             # Generuj klucze i parametry dla Serpent (inne!)
             serpent_salt = os.urandom(self.crypto.SALT_SIZE)
-            serpent_key = self.crypto.generate_serpent_key(self.password, serpent_salt)
+            serpent_key = self.crypto.generate_serpent_key(self.password, serpent_salt, params)
             
             with open(temp_zip, 'rb') as f_in:
                 with open(self.output_path, 'wb') as f_out:
                     # Nagłówek kaskadowy V3.0
-                    f_out.write(self.crypto.CASCADE_VERSION.encode('utf-8'))
+                    f_out.write(self.crypto.CASCADE_VERSION_KDF)
+                    f_out.write(self.crypto._pack_params(params))
                     f_out.write(aes_salt)           # 16 bajtów
                     f_out.write(aes_nonce_base)     # 12 bajtów
                     f_out.write(serpent_salt)       # 16 bajtów
@@ -165,11 +158,13 @@ class FolderEncryptWorker(QThread):
             # ===== STANDARDOWE SZYFROWANIE AES-GCM =====
             salt = os.urandom(self.crypto.SALT_SIZE)
             nonce_base = os.urandom(self.crypto.NONCE_SIZE)
-            key = self.crypto.generate_key(self.password, salt)
+            params = dict(self.crypto.argon_params)
+            key = self.crypto.generate_key(self.password, salt, params)
             
             with open(temp_zip, 'rb') as f_in:
                 with open(self.output_path, 'wb') as f_out:
-                    f_out.write(self.crypto.ENCRYPTION_VERSION.encode('utf-8'))
+                    f_out.write(self.crypto.ENCRYPTION_VERSION_KDF)
+                    f_out.write(self.crypto._pack_params(params))
                     f_out.write(salt)
                     f_out.write(nonce_base)
                     f_out.write(num_chunks.to_bytes(8, 'big'))
@@ -246,14 +241,20 @@ class FolderDecryptWorker(QThread):
             
             with open(self.encrypted_path, 'rb') as f_in:
                 # Sprawdź wersję
-                version = f_in.read(4).decode('utf-8')
+                version = f_in.read(4)
+                params = None
+                if version in (self.crypto.CASCADE_VERSION_KDF,
+                               self.crypto.ENCRYPTION_VERSION_KDF):
+                    params = self.crypto._unpack_params(f_in.read(9))
                 
-                if version == self.crypto.CASCADE_VERSION:
-                    self._decrypt_cascade(f_in)
-                elif version == self.crypto.ENCRYPTION_VERSION:
-                    self._decrypt_aes(f_in)
+                if version in (self.crypto.CASCADE_VERSION_KDF,
+                               self.crypto.CASCADE_VERSION.encode('utf-8')):
+                    self._decrypt_cascade(f_in, params)
+                elif version in (self.crypto.ENCRYPTION_VERSION_KDF,
+                                 self.crypto.ENCRYPTION_VERSION.encode('utf-8')):
+                    self._decrypt_aes(f_in, params)
                 else:
-                    raise ValueError(f"Nieobsługiwana wersja: {version}")
+                    raise ValueError("Nieobsługiwana wersja pliku")
             
         except _WorkerCancelled:
             pass
@@ -265,7 +266,39 @@ class FolderDecryptWorker(QThread):
             else:
                 self.error.emit(f"Błąd deszyfrowania: {error_msg}")
     
-    def _decrypt_aes(self, f_in):
+    def _peek_chunk(self, f_in):
+        start = f_in.tell()
+        length = int.from_bytes(f_in.read(4), 'big')
+        chunk = f_in.read(min(length, self.CHUNK_SIZE + 64))
+        f_in.seek(start)
+        return chunk
+
+    def _find_legacy_aes(self, f_in, salt, nonce_base):
+        chunk = self._peek_chunk(f_in)
+        for params in self.crypto._legacy_candidates(("medium", "low")):
+            try:
+                key = self.crypto.generate_key(self.password, salt, params)
+                AESGCM(key).decrypt(nonce_base + bytes(4), chunk, None)
+                return params
+            except Exception:
+                continue
+        raise ValueError("Nieprawidłowe hasło lub uszkodzone dane")
+
+    def _find_legacy_cascade(self, f_in, aes_salt, aes_nonce_base, serpent_salt):
+        chunk = self._peek_chunk(f_in)
+        for params in self.crypto._legacy_candidates(("high",)):
+            try:
+                serpent_key = self.crypto.generate_serpent_key(self.password, serpent_salt, params)
+                data = serpent_cbc_decrypt(serpent_key, chunk)[self.crypto.SERPENT_BLOCK_SIZE:]
+                aes_key = self.crypto.generate_key(self.password, aes_salt, params)
+                AESGCM(aes_key).decrypt(aes_nonce_base + bytes(4),
+                                        self.crypto._unpad_pkcs7(data), None)
+                return params
+            except Exception:
+                continue
+        raise ValueError("Nieprawidłowe hasło lub uszkodzone dane")
+
+    def _decrypt_aes(self, f_in, params):
         """Standardowe odszyfrowywanie AES-GCM"""
         salt = f_in.read(16)
         nonce_base = f_in.read(12)
@@ -275,7 +308,9 @@ class FolderDecryptWorker(QThread):
         self.status.emit("Deszyfrowanie danych...")
         
         try:
-            key = self.crypto.generate_key(self.password, salt)
+            if params is None:
+                params = self._find_legacy_aes(f_in, salt, nonce_base)
+            key = self.crypto.generate_key(self.password, salt, params)
         except Exception as e:
             raise ValueError(f"Błąd generowania klucza: {e}")
         
@@ -324,7 +359,7 @@ class FolderDecryptWorker(QThread):
 
         self._extract_zip(temp_zip)
     
-    def _decrypt_cascade(self, f_in):
+    def _decrypt_cascade(self, f_in, params):
         """Odszyfrowywanie kaskadowe"""
         aes_salt = f_in.read(16)
         aes_nonce_base = f_in.read(12)
@@ -335,8 +370,10 @@ class FolderDecryptWorker(QThread):
         self.status.emit("Deszyfrowanie kaskadowe...")
         
         try:
-            aes_key = self.crypto.generate_key(self.password, aes_salt)
-            serpent_key = self.crypto.generate_serpent_key(self.password, serpent_salt)
+            if params is None:
+                params = self._find_legacy_cascade(f_in, aes_salt, aes_nonce_base, serpent_salt)
+            aes_key = self.crypto.generate_key(self.password, aes_salt, params)
+            serpent_key = self.crypto.generate_serpent_key(self.password, serpent_salt, params)
         except Exception as e:
             raise ValueError(f"Błąd generowania kluczy: {e}")
         

@@ -1,4 +1,3 @@
-# ui.py - SafePad GUI z obsługą wielojęzyczności (zakładka języka w ustawieniach)
 import sys
 import os
 import json
@@ -16,12 +15,16 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QH
                             QPushButton, QProgressBar, QMessageBox, QFileDialog,
                             QDialogButtonBox, QFrame, QScrollArea, QLineEdit, 
                             QRadioButton, QButtonGroup, QProgressDialog, QInputDialog,
-                            QSizePolicy, QGridLayout, QGroupBox, QSystemTrayIcon,
+                            QSizePolicy, QGridLayout, QGroupBox,
                             QComboBox, QGraphicsDropShadowEffect)
 
-from others.languages import tr, format_tr, LanguageManager, LANGUAGES
+from src.others.languages import tr, format_tr, LanguageManager, LANGUAGES
+from PyQt6.QtCore import QPointF
+from PyQt6.QtGui import QPainter, QPolygonF
 
-_IME_DEBUG = os.environ.get("SAFEPAD_IME_DEBUG") == "0"
+
+_IME_DEBUG = os.environ.get("SAFEPAD_IME_DEBUG") == "1"
+_IME_FIX_ENABLED = os.name == "nt" or os.environ.get("SAFEPAD_IME_FIX") == "1"
 
 
 def _committed_ime_event(event):
@@ -29,6 +32,8 @@ def _committed_ime_event(event):
     albo None, jeśli zdarzenie nie zawiera preedit."""
     if _IME_DEBUG:
         print(f"[IME] preedit={event.preeditString()!r} commit={event.commitString()!r}")
+    if not _IME_FIX_ENABLED:
+        return None
     preedit = event.preeditString()
     if not preedit:
         return None
@@ -109,6 +114,128 @@ def ask_password(parent, title, label):
     return (dialog.value() if ok else ""), ok
 
 
+# ---------------------------------------------------------------------------
+# Motyw INDUSTRIAL: grafitowa stal, bursztynowy akcent, ostre narożniki
+# ---------------------------------------------------------------------------
+INDUSTRIAL_MONO = '"JetBrains Mono", "Consolas", "DejaVu Sans Mono", monospace'
+
+INDUSTRIAL_EXTRA_QSS = """
+    QToolTip {
+        background-color: #121416;
+        color: #D7DADD;
+        border: 1px solid #F2A900;
+        padding: 4px;
+    }
+    QMenuBar, QMenu, QStatusBar, QToolBar QPushButton {
+        font-family: "JetBrains Mono", "Consolas", "DejaVu Sans Mono", monospace;
+    }
+    QMenu::separator {
+        height: 1px;
+        background: #3B4148;
+        margin: 4px 0;
+    }
+    QStatusBar::item {
+        border: none;
+    }
+    QDialog {
+        background-color: #1B1E21;
+        color: #D7DADD;
+    }
+    QDialog QLabel {
+        color: #D7DADD;
+    }
+    QDialog QLineEdit {
+        background-color: #121416;
+        color: #D7DADD;
+        border: 1px solid #5C646B;
+        border-radius: 2px;
+        padding: 6px 8px;
+        selection-background-color: #F2A900;
+        selection-color: #121416;
+    }
+    QDialog QLineEdit:focus {
+        border: 1px solid #F2A900;
+    }
+    QDialog QPushButton {
+        background-color: #24282C;
+        color: #D7DADD;
+        border: 1px solid #5C646B;
+        border-radius: 2px;
+        padding: 6px 14px;
+    }
+    QDialog QPushButton:hover, QDialog QPushButton:default {
+        background-color: #F2A900;
+        color: #121416;
+        border: 1px solid #F2A900;
+    }
+    QScrollBar:vertical {
+        background: #1B1E21;
+        width: 12px;
+        margin: 0;
+    }
+    QScrollBar::handle:vertical {
+        background: #3B4148;
+        min-height: 28px;
+        border-radius: 0;
+    }
+    QScrollBar::handle:vertical:hover {
+        background: #F2A900;
+    }
+    QScrollBar:horizontal {
+        background: #1B1E21;
+        height: 12px;
+        margin: 0;
+    }
+    QScrollBar::handle:horizontal {
+        background: #3B4148;
+        min-width: 28px;
+        border-radius: 0;
+    }
+    QScrollBar::handle:horizontal:hover {
+        background: #F2A900;
+    }
+    QScrollBar::add-line, QScrollBar::sub-line {
+        width: 0;
+        height: 0;
+    }
+    QScrollBar::add-page, QScrollBar::sub-page {
+        background: transparent;
+    }
+"""
+
+BADGE_QSS = (
+    "color: #AEB4BA; border: 1px solid #5C646B; border-radius: 2px; "
+    "padding: 1px 6px; font-size: 11px; font-family: " + INDUSTRIAL_MONO + ";"
+)
+BADGE_OK_QSS = (
+    "color: #5FB760; border: 1px solid #5FB760; border-radius: 2px; "
+    "padding: 1px 6px; font-size: 11px; font-family: " + INDUSTRIAL_MONO + ";"
+)
+
+
+class HazardStripe(QWidget):
+    """Cienki żółto-czarny pas ostrzegawczy pod paskiem menu."""
+
+    def __init__(self, height=6, parent=None):
+        super().__init__(parent)
+        self._h = height
+        self.setFixedHeight(height)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), QColor("#121416"))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#F2A900"))
+        h = self._h
+        step = 16
+        for x in range(-h, self.width() + step, step):
+            painter.drawPolygon(QPolygonF([
+                QPointF(x, h), QPointF(x + h, 0),
+                QPointF(x + h + 8, 0), QPointF(x + 8, h),
+            ]))
+        painter.end()
+
+
 class SettingsDialog(QDialog):
     """Settings dialog with PyQt6 and multi-language support"""
     
@@ -135,24 +262,24 @@ class SettingsDialog(QDialog):
         tab_widget.setTabPosition(QTabWidget.TabPosition.West)
         tab_widget.setStyleSheet("""
             QTabWidget::pane {
-                border: 1px solid #555555;
-                background-color: #3C3C3C;
-                border-radius: 5px;
+                border: 1px solid #3B4148;
+                background-color: #24282C;
+                border-radius: 2px;
             }
             QTabBar::tab {
-                background-color: #2B2B2B;
-                color: #FAFAFA;
+                background-color: #1B1E21;
+                color: #D7DADD;
                 padding: 10px 15px;
                 margin: 2px;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QTabBar::tab:selected {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
             }
             QTabBar::tab:hover {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
             }
         """)
         
@@ -164,6 +291,7 @@ class SettingsDialog(QDialog):
         # Argon2 tab
         argon2_tab = QWidget()
         self.setup_argon2_tab(argon2_tab)
+        self.enc_level_group.buttonClicked.connect(self._refresh_argon_labels)
         tab_widget.addTab(argon2_tab, tr("settings_tab_argon2"))
         
         # Appearance tab
@@ -190,16 +318,16 @@ class SettingsDialog(QDialog):
         )
         button_box.setStyleSheet("""
             QPushButton {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
+                background-color: #24282C;
+                color: #D7DADD;
                 border: none;
                 padding: 8px 20px;
-                border-radius: 5px;
+                border-radius: 2px;
                 font-weight: bold;
             }
             QPushButton:hover {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
             }
         """)
         button_box.accepted.connect(self.accept)
@@ -218,20 +346,20 @@ class SettingsDialog(QDialog):
         requirements_group = QGroupBox(tr("security_group_password"))
         requirements_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         requirements_layout = QFormLayout(requirements_group)
@@ -244,11 +372,11 @@ class SettingsDialog(QDialog):
         self.min_length_spin.setValue(self.settings.get("password_min_length", 8))
         self.min_length_spin.setStyleSheet("""
             QSpinBox {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                border: 1px solid #555555;
+                background-color: #24282C;
+                color: #D7DADD;
+                border: 1px solid #3B4148;
                 padding: 5px;
-                border-radius: 3px;
+                border-radius: 2px;
             }
         """)
         requirements_layout.addRow(tr("security_min_length"), self.min_length_spin)
@@ -258,7 +386,7 @@ class SettingsDialog(QDialog):
         self.require_upper_cb.setChecked(self.settings.get("password_require_upper", True))
         self.require_upper_cb.setStyleSheet("""
             QCheckBox {
-                color: #FAFAFA;
+                color: #D7DADD;
                 spacing: 8px;
             }
             QCheckBox::indicator {
@@ -266,14 +394,14 @@ class SettingsDialog(QDialog):
                 height: 18px;
             }
             QCheckBox::indicator:unchecked {
-                border: 1px solid #555555;
-                background-color: #3C3C3C;
-                border-radius: 3px;
+                border: 1px solid #3B4148;
+                background-color: #24282C;
+                border-radius: 2px;
             }
             QCheckBox::indicator:checked {
-                border: 1px solid #FFC107;
-                background-color: #FFC107;
-                border-radius: 3px;
+                border: 1px solid #F2A900;
+                background-color: #F2A900;
+                border-radius: 2px;
             }
         """)
         requirements_layout.addRow(self.require_upper_cb)
@@ -282,7 +410,7 @@ class SettingsDialog(QDialog):
         self.require_lower_cb.setChecked(self.settings.get("password_require_lower", True))
         self.require_lower_cb.setStyleSheet("""
             QCheckBox {
-                color: #FAFAFA;
+                color: #D7DADD;
                 spacing: 8px;
             }
             QCheckBox::indicator {
@@ -290,14 +418,14 @@ class SettingsDialog(QDialog):
                 height: 18px;
             }
             QCheckBox::indicator:unchecked {
-                border: 1px solid #555555;
-                background-color: #3C3C3C;
-                border-radius: 3px;
+                border: 1px solid #3B4148;
+                background-color: #24282C;
+                border-radius: 2px;
             }
             QCheckBox::indicator:checked {
-                border: 1px solid #FFC107;
-                background-color: #FFC107;
-                border-radius: 3px;
+                border: 1px solid #F2A900;
+                background-color: #F2A900;
+                border-radius: 2px;
             }
         """)
         requirements_layout.addRow(self.require_lower_cb)
@@ -306,7 +434,7 @@ class SettingsDialog(QDialog):
         self.require_number_cb.setChecked(self.settings.get("password_require_number", True))
         self.require_number_cb.setStyleSheet("""
             QCheckBox {
-                color: #FAFAFA;
+                color: #D7DADD;
                 spacing: 8px;
             }
             QCheckBox::indicator {
@@ -314,14 +442,14 @@ class SettingsDialog(QDialog):
                 height: 18px;
             }
             QCheckBox::indicator:unchecked {
-                border: 1px solid #555555;
-                background-color: #3C3C3C;
-                border-radius: 3px;
+                border: 1px solid #3B4148;
+                background-color: #24282C;
+                border-radius: 2px;
             }
             QCheckBox::indicator:checked {
-                border: 1px solid #FFC107;
-                background-color: #FFC107;
-                border-radius: 3px;
+                border: 1px solid #F2A900;
+                background-color: #F2A900;
+                border-radius: 2px;
             }
         """)
         requirements_layout.addRow(self.require_number_cb)
@@ -330,7 +458,7 @@ class SettingsDialog(QDialog):
         self.require_special_cb.setChecked(self.settings.get("password_require_special", False))
         self.require_special_cb.setStyleSheet("""
             QCheckBox {
-                color: #FAFAFA;
+                color: #D7DADD;
                 spacing: 8px;
             }
             QCheckBox::indicator {
@@ -338,14 +466,14 @@ class SettingsDialog(QDialog):
                 height: 18px;
             }
             QCheckBox::indicator:unchecked {
-                border: 1px solid #555555;
-                background-color: #3C3C3C;
-                border-radius: 3px;
+                border: 1px solid #3B4148;
+                background-color: #24282C;
+                border-radius: 2px;
             }
             QCheckBox::indicator:checked {
-                border: 1px solid #FFC107;
-                background-color: #FFC107;
-                border-radius: 3px;
+                border: 1px solid #F2A900;
+                background-color: #F2A900;
+                border-radius: 2px;
             }
         """)
         requirements_layout.addRow(self.require_special_cb)
@@ -356,20 +484,20 @@ class SettingsDialog(QDialog):
         encryption_group = QGroupBox(tr("security_group_encryption"))
         encryption_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         encryption_layout = QVBoxLayout(encryption_group)
@@ -389,7 +517,7 @@ class SettingsDialog(QDialog):
             radio.setChecked(level == current_level)
             radio.setStyleSheet("""
                 QRadioButton {
-                    color: #FAFAFA;
+                    color: #D7DADD;
                     spacing: 8px;
                 }
                 QRadioButton::indicator {
@@ -397,13 +525,13 @@ class SettingsDialog(QDialog):
                     height: 18px;
                 }
                 QRadioButton::indicator:unchecked {
-                    border: 1px solid #555555;
-                    background-color: #3C3C3C;
+                    border: 1px solid #3B4148;
+                    background-color: #24282C;
                     border-radius: 9px;
                 }
                 QRadioButton::indicator:checked {
-                    border: 1px solid #FFC107;
-                    background-color: #FFC107;
+                    border: 1px solid #F2A900;
+                    background-color: #F2A900;
                     border-radius: 9px;
                 }
             """)
@@ -425,20 +553,20 @@ class SettingsDialog(QDialog):
         info_group = QGroupBox(tr("argon2_info_title"))
         info_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         info_layout = QVBoxLayout(info_group)
@@ -446,7 +574,7 @@ class SettingsDialog(QDialog):
         
         info_text = QLabel(tr("argon2_info_text"))
         info_text.setWordWrap(True)
-        info_text.setStyleSheet("color: #AAAAAA; font-size: 11px; background: transparent;")
+        info_text.setStyleSheet("color: #8A9299; font-size: 11px; background: transparent;")
         info_layout.addWidget(info_text)
         layout.addWidget(info_group)
         
@@ -456,18 +584,18 @@ class SettingsDialog(QDialog):
         self.benchmark_btn.setFixedHeight(50)
         self.benchmark_btn.setStyleSheet("""
             QPushButton {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
                 border: none;
-                border-radius: 8px;
+                border-radius: 3px;
                 font-weight: bold;
                 font-size: 14px;
             }
             QPushButton:hover {
-                background-color: #FFB300;
+                background-color: #D99800;
             }
             QPushButton:pressed {
-                background-color: #E0A800;
+                background-color: #C48F00;
             }
         """)
         self.benchmark_btn.clicked.connect(self.run_benchmark)
@@ -476,7 +604,7 @@ class SettingsDialog(QDialog):
         # Benchmark description
         bench_info = QLabel(tr("argon2_benchmark_desc"))
         bench_info.setWordWrap(True)
-        bench_info.setStyleSheet("color: #888888; font-size: 10px; background: transparent;")
+        bench_info.setStyleSheet("color: #8A9299; font-size: 10px; background: transparent;")
         bench_info.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(bench_info)
         
@@ -484,20 +612,20 @@ class SettingsDialog(QDialog):
         params_group = QGroupBox(tr("argon2_current_params"))
         params_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         params_layout = QFormLayout(params_group)
@@ -506,7 +634,7 @@ class SettingsDialog(QDialog):
         
         # Load current parameters from registry
         try:
-            from crypto.encryption_decryption import Registryconf
+            from src.crypto.encryption_decryption import Registryconf
             current_level = self.settings.get("encryption_level", "medium")
             current_params = Registryconf.load_argon_conf(current_level)
             
@@ -518,9 +646,9 @@ class SettingsDialog(QDialog):
             self.current_time_label = QLabel("3")
             self.current_parallel_label = QLabel("2")
         
-        self.current_mem_label.setStyleSheet("color: #FFC107; font-weight: bold;")
-        self.current_time_label.setStyleSheet("color: #FFC107; font-weight: bold;")
-        self.current_parallel_label.setStyleSheet("color: #FFC107; font-weight: bold;")
+        self.current_mem_label.setStyleSheet("color: #F2A900; font-weight: bold;")
+        self.current_time_label.setStyleSheet("color: #F2A900; font-weight: bold;")
+        self.current_parallel_label.setStyleSheet("color: #F2A900; font-weight: bold;")
         
         params_layout.addRow(tr("argon2_memory"), self.current_mem_label)
         params_layout.addRow(tr("argon2_iterations"), self.current_time_label)
@@ -532,20 +660,20 @@ class SettingsDialog(QDialog):
         tips_group = QGroupBox(tr("argon2_recommendations"))
         tips_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         tips_layout = QVBoxLayout(tips_group)
@@ -553,7 +681,7 @@ class SettingsDialog(QDialog):
         
         tips_text = QLabel(tr("argon2_tips"))
         tips_text.setWordWrap(True)
-        tips_text.setStyleSheet("color: #AAAAAA; font-size: 11px; background: transparent;")
+        tips_text.setStyleSheet("color: #8A9299; font-size: 11px; background: transparent;")
         tips_layout.addWidget(tips_text)
         layout.addWidget(tips_group)
         
@@ -569,20 +697,20 @@ class SettingsDialog(QDialog):
         appearance_group = QGroupBox(tr("appearance_group"))
         appearance_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         appearance_layout = QVBoxLayout(appearance_group)
@@ -593,7 +721,7 @@ class SettingsDialog(QDialog):
         self.dark_mode_cb.setChecked(self.settings.get("dark_mode", True))
         self.dark_mode_cb.setStyleSheet("""
             QCheckBox {
-                color: #FAFAFA;
+                color: #D7DADD;
                 spacing: 8px;
             }
             QCheckBox::indicator {
@@ -601,14 +729,14 @@ class SettingsDialog(QDialog):
                 height: 18px;
             }
             QCheckBox::indicator:unchecked {
-                border: 1px solid #555555;
-                background-color: #3C3C3C;
-                border-radius: 3px;
+                border: 1px solid #3B4148;
+                background-color: #24282C;
+                border-radius: 2px;
             }
             QCheckBox::indicator:checked {
-                border: 1px solid #FFC107;
-                background-color: #FFC107;
-                border-radius: 3px;
+                border: 1px solid #F2A900;
+                background-color: #F2A900;
+                border-radius: 2px;
             }
         """)
         appearance_layout.addWidget(self.dark_mode_cb)
@@ -617,7 +745,7 @@ class SettingsDialog(QDialog):
         self.notifications_cb.setChecked(self.settings.get("notifications", True))
         self.notifications_cb.setStyleSheet("""
             QCheckBox {
-                color: #FAFAFA;
+                color: #D7DADD;
                 spacing: 8px;
             }
             QCheckBox::indicator {
@@ -625,52 +753,21 @@ class SettingsDialog(QDialog):
                 height: 18px;
             }
             QCheckBox::indicator:unchecked {
-                border: 1px solid #555555;
-                background-color: #3C3C3C;
-                border-radius: 3px;
+                border: 1px solid #3B4148;
+                background-color: #24282C;
+                border-radius: 2px;
             }
             QCheckBox::indicator:checked {
-                border: 1px solid #FFC107;
-                background-color: #FFC107;
-                border-radius: 3px;
+                border: 1px solid #F2A900;
+                background-color: #F2A900;
+                border-radius: 2px;
             }
         """)
         appearance_layout.addWidget(self.notifications_cb)
 
-        # HOTFIX: brakujący checkbox dla minimize_to_tray. Registryconf.save_settings
-        # zapisywał ten klucz, a load_settings go odczytywał, ale nie istniał żaden
-        # widget, który by go faktycznie ustawiał - get_settings() zawsze zwracał
-        # wartość domyślną (False), więc ustawienie nigdy nie przetrwało zapisu.
-        self.minimize_to_tray_cb = QCheckBox(tr("appearance_minimize_to_tray"))
-        self.minimize_to_tray_cb.setChecked(self.settings.get("minimize_to_tray", False))
-        self.minimize_to_tray_cb.setStyleSheet("""
-            QCheckBox {
-                color: #FAFAFA;
-                spacing: 8px;
-            }
-            QCheckBox::indicator {
-                width: 18px;
-                height: 18px;
-            }
-            QCheckBox::indicator:unchecked {
-                border: 1px solid #555555;
-                background-color: #3C3C3C;
-                border-radius: 3px;
-            }
-            QCheckBox::indicator:checked {
-                border: 1px solid #FFC107;
-                background-color: #FFC107;
-                border-radius: 3px;
-            }
-        """)
-        appearance_layout.addWidget(self.minimize_to_tray_cb)
-
-        _rs_text = tr("appearance_restore_session")
-        if not _rs_text or _rs_text == "appearance_restore_session":
-            _rs_text = "Zapisuj i przywracaj ostatnią sesję przy starcie"
-        self.restore_session_cb = QCheckBox(_rs_text)
+        self.restore_session_cb = QCheckBox(tr("appearance_restore_session"))
         self.restore_session_cb.setChecked(self.settings.get("restore_session", False))
-        self.restore_session_cb.setStyleSheet(self.minimize_to_tray_cb.styleSheet())
+        self.restore_session_cb.setStyleSheet(self.notifications_cb.styleSheet())
         appearance_layout.addWidget(self.restore_session_cb)
         
         layout.addWidget(appearance_group)
@@ -688,20 +785,20 @@ class SettingsDialog(QDialog):
         lang_group = QGroupBox(tr("language_group"))
         lang_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         lang_layout = QVBoxLayout(lang_group)
@@ -722,11 +819,11 @@ class SettingsDialog(QDialog):
         
         self.language_combo.setStyleSheet("""
             QComboBox {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                border: 1px solid #555555;
+                background-color: #24282C;
+                color: #D7DADD;
+                border: 1px solid #3B4148;
                 padding: 5px;
-                border-radius: 3px;
+                border-radius: 2px;
             }
             QComboBox::drop-down {
                 border: none;
@@ -736,10 +833,10 @@ class SettingsDialog(QDialog):
                 border: none;
             }
             QComboBox QAbstractItemView {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                selection-background-color: #FFC107;
-                selection-color: #000000;
+                background-color: #24282C;
+                color: #D7DADD;
+                selection-background-color: #F2A900;
+                selection-color: #121416;
             }
         """)
         selector_layout.addRow(tr("language_select"), self.language_combo)
@@ -749,7 +846,7 @@ class SettingsDialog(QDialog):
         # Restart hint
         hint_label = QLabel(tr("language_restart_hint"))
         hint_label.setWordWrap(True)
-        hint_label.setStyleSheet("color: #FFC107; font-size: 11px; background: transparent;")
+        hint_label.setStyleSheet("color: #F2A900; font-size: 11px; background: transparent;")
         lang_layout.addWidget(hint_label)
         
         layout.addWidget(lang_group)
@@ -765,20 +862,20 @@ class SettingsDialog(QDialog):
         info_group = QGroupBox(tr("backup_info_title"))
         info_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         info_layout = QVBoxLayout(info_group)
@@ -786,7 +883,7 @@ class SettingsDialog(QDialog):
         
         info_text = QLabel(tr("backup_info_text"))
         info_text.setWordWrap(True)
-        info_text.setStyleSheet("color: #AAAAAA; font-size: 11px; background: transparent;")
+        info_text.setStyleSheet("color: #8A9299; font-size: 11px; background: transparent;")
         info_layout.addWidget(info_text)
         layout.addWidget(info_group)
         
@@ -794,20 +891,20 @@ class SettingsDialog(QDialog):
         password_group = QGroupBox(tr("backup_password_group"))
         password_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         password_layout = QVBoxLayout(password_group)
@@ -820,12 +917,12 @@ class SettingsDialog(QDialog):
         self.backup_status_label.setWordWrap(True)
         self.backup_status_label.setStyleSheet("""
             QLabel {
-                color: #FFC107;
+                color: #F2A900;
                 font-weight: bold;
                 font-size: 12px;
                 padding: 8px;
-                background-color: #3C3C3C;
-                border-radius: 5px;
+                background-color: #24282C;
+                border-radius: 2px;
             }
         """)
         password_layout.addWidget(self.backup_status_label)
@@ -841,17 +938,17 @@ class SettingsDialog(QDialog):
         self.new_backup_password.setPlaceholderText(tr("backup_new_password").replace(":", ""))
         self.new_backup_password.setStyleSheet("""
             QLineEdit {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                border: 1px solid #555555;
+                background-color: #24282C;
+                color: #D7DADD;
+                border: 1px solid #3B4148;
                 padding: 8px;
-                border-radius: 3px;
+                border-radius: 2px;
             }
             QLineEdit:focus {
-                border: 1px solid #FFC107;
+                border: 1px solid #F2A900;
             }
             QLineEdit::placeholder {
-                color: #888888;
+                color: #8A9299;
             }
         """)
         password_form.addRow(tr("backup_new_password"), self.new_backup_password)
@@ -861,17 +958,17 @@ class SettingsDialog(QDialog):
         self.confirm_backup_password.setPlaceholderText(tr("backup_confirm_password").replace(":", ""))
         self.confirm_backup_password.setStyleSheet("""
             QLineEdit {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                border: 1px solid #555555;
+                background-color: #24282C;
+                color: #D7DADD;
+                border: 1px solid #3B4148;
                 padding: 8px;
-                border-radius: 3px;
+                border-radius: 2px;
             }
             QLineEdit:focus {
-                border: 1px solid #FFC107;
+                border: 1px solid #F2A900;
             }
             QLineEdit::placeholder {
-                color: #888888;
+                color: #8A9299;
             }
         """)
         password_form.addRow(tr("backup_confirm_password"), self.confirm_backup_password)
@@ -889,18 +986,18 @@ class SettingsDialog(QDialog):
         self.save_password_btn.setFixedHeight(40)
         self.save_password_btn.setStyleSheet("""
             QPushButton {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
                 border: none;
-                border-radius: 5px;
+                border-radius: 2px;
                 font-weight: bold;
                 font-size: 12px;
             }
             QPushButton:hover {
-                background-color: #FFB300;
+                background-color: #D99800;
             }
             QPushButton:pressed {
-                background-color: #E0A800;
+                background-color: #C48F00;
             }
         """)
         self.save_password_btn.clicked.connect(self.save_backup_password)
@@ -911,18 +1008,18 @@ class SettingsDialog(QDialog):
         self.reset_password_btn.setFixedHeight(40)
         self.reset_password_btn.setStyleSheet("""
             QPushButton {
-                background-color: #555555;
-                color: #FAFAFA;
+                background-color: #3B4148;
+                color: #D7DADD;
                 border: none;
-                border-radius: 5px;
+                border-radius: 2px;
                 font-weight: bold;
                 font-size: 12px;
             }
             QPushButton:hover {
-                background-color: #777777;
+                background-color: #5C646B;
             }
             QPushButton:pressed {
-                background-color: #444444;
+                background-color: #333A40;
             }
         """)
         self.reset_password_btn.clicked.connect(self.reset_backup_password)
@@ -936,20 +1033,20 @@ class SettingsDialog(QDialog):
         tips_group = QGroupBox(tr("backup_tips_title"))
         tips_group.setStyleSheet("""
             QGroupBox {
-                color: #FAFAFA;
-                background-color: #2B2B2B;
-                border: 1px solid #555555;
+                color: #D7DADD;
+                background-color: #1B1E21;
+                border: 1px solid #3B4148;
                 margin-top: 12px;
                 padding-top: 10px;
                 font-weight: bold;
-                border-radius: 5px;
+                border-radius: 2px;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 subcontrol-position: top left;
                 padding: 0 5px;
                 left: 10px;
-                background-color: #2B2B2B;
+                background-color: #1B1E21;
             }
         """)
         tips_layout = QVBoxLayout(tips_group)
@@ -957,7 +1054,7 @@ class SettingsDialog(QDialog):
         
         tips_text = QLabel(tr("backup_tips"))
         tips_text.setWordWrap(True)
-        tips_text.setStyleSheet("color: #AAAAAA; font-size: 11px; background: transparent;")
+        tips_text.setStyleSheet("color: #8A9299; font-size: 11px; background: transparent;")
         tips_layout.addWidget(tips_text)
         layout.addWidget(tips_group)
         
@@ -966,7 +1063,7 @@ class SettingsDialog(QDialog):
     def update_backup_status_label(self):
         """Update the backup password status label"""
         try:
-            from crypto.encryption_decryption import Registryconf
+            from src.crypto.encryption_decryption import Registryconf
             stored_password = Registryconf.load_backup_password()
             
             if stored_password:
@@ -1002,7 +1099,7 @@ class SettingsDialog(QDialog):
                 return
         
         try:
-            from crypto.encryption_decryption import Registryconf
+            from src.crypto.encryption_decryption import Registryconf
             Registryconf.save_backup_password(new_password)
             
             self.new_backup_password.clear()
@@ -1031,7 +1128,7 @@ class SettingsDialog(QDialog):
             return
         
         try:
-            from crypto.encryption_decryption import Registryconf
+            from src.crypto.encryption_decryption import Registryconf
             Registryconf.delete_backup_password()
             
             self.new_backup_password.clear()
@@ -1047,10 +1144,24 @@ class SettingsDialog(QDialog):
         except Exception as e:
             QMessageBox.critical(self, tr("backup_error_mismatch"), f"{tr('backup_error_mismatch_text')}\n\n{str(e)}")
     
+    def _selected_level(self):
+        for level in ("low", "high"):
+            radio = getattr(self, f"enc_level_{level}_radio", None)
+            if radio is not None and radio.isChecked():
+                return level
+        return "medium"
+
+    def _refresh_argon_labels(self, *_):
+        from src.crypto.encryption_decryption import Registryconf
+        params = Registryconf.load_argon_conf(self._selected_level())
+        self.current_mem_label.setText(f"{params['m'] // 1024} MB")
+        self.current_time_label.setText(str(params['t']))
+        self.current_parallel_label.setText(str(params['p']))
+
     def run_benchmark(self):
         """Run Argon2ID benchmark"""
         try:
-            from others.others import Argon2Benchmark
+            from src.others.others import Argon2Benchmark
             
             self.benchmark_progress = QProgressDialog(tr("progress_preparing"), tr("progress_cancel"), 0, 100, self)
             self.benchmark_progress.setWindowTitle(tr("benchmark_title"))
@@ -1059,35 +1170,35 @@ class SettingsDialog(QDialog):
             self.benchmark_progress.setMinimumDuration(0)
             self.benchmark_progress.setStyleSheet("""
                 QProgressDialog {
-                    background-color: #2B2B2B;
-                    color: #FAFAFA;
+                    background-color: #1B1E21;
+                    color: #D7DADD;
                 }
                 QLabel {
-                    color: #FAFAFA;
+                    color: #D7DADD;
                 }
                 QProgressBar {
-                    border: 1px solid #555555;
-                    border-radius: 3px;
+                    border: 1px solid #3B4148;
+                    border-radius: 2px;
                     text-align: center;
-                    background-color: #3C3C3C;
+                    background-color: #24282C;
                 }
                 QProgressBar::chunk {
-                    background-color: #FFC107;
+                    background-color: #F2A900;
                 }
                 QPushButton {
-                    background-color: #3C3C3C;
-                    color: #FAFAFA;
-                    border: 1px solid #555555;
+                    background-color: #24282C;
+                    color: #D7DADD;
+                    border: 1px solid #3B4148;
                     padding: 5px 15px;
-                    border-radius: 3px;
+                    border-radius: 2px;
                 }
                 QPushButton:hover {
-                    background-color: #FFC107;
-                    color: #000000;
+                    background-color: #F2A900;
+                    color: #121416;
                 }
             """)
             
-            from others.others import _BenchmarkCancelled
+            from src.others.others import _BenchmarkCancelled
 
             class BenchmarkThread(QThread):
                 progress = pyqtSignal(int)
@@ -1139,19 +1250,14 @@ class SettingsDialog(QDialog):
     
     def on_benchmark_finished(self, results):
         """Handle benchmark finished"""
-        from crypto.encryption_decryption import Registryconf
-        from others.others import Argon2Benchmark
+        from src.crypto.encryption_decryption import Registryconf
+        from src.others.others import Argon2Benchmark
         
         self.benchmark_progress.close()
         
         Argon2Benchmark.save_benchmark_results(Registryconf, results)
         
-        current_level = self.settings.get("encryption_level", "medium")
-        current_params = Registryconf.load_argon_conf(current_level)
-        
-        self.current_mem_label.setText(f"{current_params.get('m', 65536) // 1024} MB")
-        self.current_time_label.setText(str(current_params.get('t', 3)))
-        self.current_parallel_label.setText(str(current_params.get('p', 2)))
+        self._refresh_argon_labels()
         
         levels = Argon2Benchmark.get_level_params(results)
         
@@ -1178,23 +1284,23 @@ class SettingsDialog(QDialog):
         msg.setInformativeText(results_text)
         msg.setStyleSheet("""
             QMessageBox {
-                background-color: #2B2B2B;
-                color: #FAFAFA;
+                background-color: #1B1E21;
+                color: #D7DADD;
             }
             QLabel {
-                color: #FAFAFA;
+                color: #D7DADD;
             }
             QPushButton {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
+                background-color: #24282C;
+                color: #D7DADD;
                 padding: 8px 20px;
                 border: none;
-                border-radius: 5px;
+                border-radius: 2px;
                 font-weight: bold;
             }
             QPushButton:hover {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
             }
         """)
         msg.exec()
@@ -1230,7 +1336,6 @@ class SettingsDialog(QDialog):
             "encryption_level": encryption_level,
             "dark_mode": self.dark_mode_cb.isChecked(),
             "notifications": self.notifications_cb.isChecked(),
-            "minimize_to_tray": self.minimize_to_tray_cb.isChecked(),
             "restore_session": self.restore_session_cb.isChecked(),
             "remind_later": self.settings.get("remind_later", False),
             "backup_password_changed": self.backup_password_changed,
@@ -1241,44 +1346,44 @@ class SettingsDialog(QDialog):
         """Apply Amber Night theme to dialog"""
         self.setStyleSheet("""
             QDialog {
-                background-color: #2B2B2B;
-                color: #FAFAFA;
+                background-color: #1B1E21;
+                color: #D7DADD;
             }
             QLabel {
-                color: #FAFAFA;
+                color: #D7DADD;
             }
             QSpinBox {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                border: 1px solid #555555;
+                background-color: #24282C;
+                color: #D7DADD;
+                border: 1px solid #3B4148;
                 padding: 5px;
-                border-radius: 3px;
+                border-radius: 2px;
             }
             QLineEdit {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                border: 1px solid #555555;
+                background-color: #24282C;
+                color: #D7DADD;
+                border: 1px solid #3B4148;
                 padding: 5px;
-                border-radius: 3px;
+                border-radius: 2px;
             }
             QComboBox {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                border: 1px solid #555555;
+                background-color: #24282C;
+                color: #D7DADD;
+                border: 1px solid #3B4148;
                 padding: 5px;
-                border-radius: 3px;
+                border-radius: 2px;
             }
             QPushButton {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
+                background-color: #24282C;
+                color: #D7DADD;
                 border: none;
                 padding: 8px 15px;
-                border-radius: 3px;
+                border-radius: 2px;
                 font-weight: bold;
             }
             QPushButton:hover {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
             }
         """)
 
@@ -1286,19 +1391,49 @@ class SettingsDialog(QDialog):
 class SafePadGUI(QMainWindow):
     """Główne okno aplikacji SafePad - tylko GUI z obsługą wielojęzyczności"""
 
-    tray_show_requested = pyqtSignal()
-    tray_exit_requested = pyqtSignal()
     close_requested = pyqtSignal()
+
+    # Plakietki na pasku stanu odświeżają się same przy zmianie ustawień
+    # lub trybu sejfu (main.py przypisuje te atrybuty z zewnątrz).
+    @property
+    def settings(self):
+        return self._settings
+
+    @settings.setter
+    def settings(self, value):
+        self._settings = value
+        self._refresh_badges()
+
+    @property
+    def vault_info(self):
+        return self._vault_info
+
+    @vault_info.setter
+    def vault_info(self, value):
+        self._vault_info = value
+        self._refresh_badges()
+
+    def _refresh_badges(self):
+        if not hasattr(self, "crypto_badge"):
+            return
+        level = (self._settings or {}).get("encryption_level", "medium")
+        self.crypto_badge.setText("ARGON2ID + KASKADA" if level == "high" else "ARGON2ID")
+        if self._vault_info:
+            self.vault_badge.setText("\u25cf SEJF ODBLOKOWANY")
+            self.vault_badge.show()
+        else:
+            self.vault_badge.hide()
 
     def __init__(self):
         super().__init__()
+        self._settings = {}
+        self._vault_info = None
         self.settings = {}
         self.current_file = None
         self.vault_info = None  # ustawiane przez main.py, gdy edytowany jest wpis sejfu
         
         self.setup_ui()
         self.apply_amber_night_theme()
-        self.setup_system_tray()
         self.update_language()
         
     def setup_ui(self):
@@ -1315,14 +1450,20 @@ class SafePadGUI(QMainWindow):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
         
+        # Pas ostrzegawczy (styl industrialny)
+        self.hazard_stripe = HazardStripe()
+        main_layout.addWidget(self.hazard_stripe)
+
         # File label
         self.file_label = QLabel("")
         self.file_label.setStyleSheet("""
             QLabel {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                padding: 8px;
-                border-bottom: 1px solid #555555;
+                background-color: #24282C;
+                color: #D7DADD;
+                padding: 8px 10px;
+                border-bottom: 1px solid #3B4148;
+                border-left: 3px solid #F2A900;
+                font-family: "JetBrains Mono", "Consolas", "DejaVu Sans Mono", monospace;
                 font-weight: bold;
             }
         """)
@@ -1333,13 +1474,13 @@ class SafePadGUI(QMainWindow):
         self.text_edit.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.text_edit.setStyleSheet("""
             QTextEdit {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
+                background-color: #1B1E21;
+                color: #D7DADD;
                 border: none;
-                font-family: Consolas;
+                font-family: "JetBrains Mono", "Consolas", "DejaVu Sans Mono", monospace;
                 font-size: 12px;
-                selection-background-color: #FFC107;
-                selection-color: #000000;
+                selection-background-color: #F2A900;
+                selection-color: #121416;
             }
         """)
         main_layout.addWidget(self.text_edit)
@@ -1354,7 +1495,15 @@ class SafePadGUI(QMainWindow):
         self.line_col_label = QLabel("Linia: 1, Kolumna: 1")
         
         self.status_bar.addWidget(self.status_label, 1)
+        self.vault_badge = QLabel("")
+        self.vault_badge.setStyleSheet(BADGE_OK_QSS)
+        self.vault_badge.hide()
+        self.crypto_badge = QLabel("ARGON2ID")
+        self.crypto_badge.setStyleSheet(BADGE_QSS)
+        self.status_bar.addPermanentWidget(self.vault_badge)
+        self.status_bar.addPermanentWidget(self.crypto_badge)
         self.status_bar.addPermanentWidget(self.line_col_label)
+        self.line_col_label.setStyleSheet("font-family: " + INDUSTRIAL_MONO + "; color: #8A9299;")
         self.setStatusBar(self.status_bar)
         
         # Connect signals
@@ -1445,6 +1594,11 @@ class SafePadGUI(QMainWindow):
     
       file_menu.addSeparator()
     
+      # HOTFIX: nie ustawiamy tu skrótu Alt+F4 - system operacyjny/menedżer
+      # okien już wiąże Alt+F4 z zamknięciem okna, a powiązanie tego samego
+      # skrótu z akcją Qt mogło prowadzić do niespójnego zachowania
+      # (podwójne wywołanie / konflikt kontekstu skrótu) w zależności od
+      # platformy.
       self.exit_action = QAction(tr("menu_exit"), self)
       file_menu.addAction(self.exit_action)
     
@@ -1533,7 +1687,7 @@ class SafePadGUI(QMainWindow):
                 sep = QFrame()
                 sep.setFrameShape(QFrame.Shape.VLine)
                 sep.setFrameShadow(QFrame.Shadow.Sunken)
-                sep.setStyleSheet("background-color: #555555;")
+                sep.setStyleSheet("background-color: #3B4148;")
                 sep.setMaximumWidth(2)
                 self.toolbar.addWidget(sep)
                 self.toolbar_buttons.append(None)
@@ -1542,141 +1696,90 @@ class SafePadGUI(QMainWindow):
             btn = QPushButton(f"{icon} {text}")
             btn.setStyleSheet("""
                 QPushButton {
-                    background-color: #3C3C3C;
-                    color: #FAFAFA;
+                    background-color: #24282C;
+                    color: #D7DADD;
                     border: none;
                     padding: 8px 12px;
                     margin: 2px;
-                    border-radius: 3px;
+                    border-radius: 2px;
                     font-weight: bold;
                 }
                 QPushButton:hover {
-                    background-color: #FFC107;
-                    color: #000000;
+                    background-color: #F2A900;
+                    color: #121416;
                 }
                 QPushButton:pressed {
-                    background-color: #FFB300;
+                    background-color: #D99800;
                 }
             """)
             self.toolbar.addWidget(btn)
             self.toolbar_buttons.append(btn)
     
     def apply_amber_night_theme(self):
-        """Apply Amber Night theme to the application"""
-        self.setStyleSheet("""
+        """Apply Industrial theme to the application"""
+        self.setStyleSheet(INDUSTRIAL_EXTRA_QSS + """
             QMainWindow {
-                background-color: #2B2B2B;
-                color: #FAFAFA;
+                background-color: #1B1E21;
+                color: #D7DADD;
             }
             QMenuBar {
-                background-color: #2B2B2B;
-                color: #FAFAFA;
-                border-bottom: 1px solid #555555;
+                background-color: #1B1E21;
+                color: #D7DADD;
+                border-bottom: 1px solid #3B4148;
             }
             QMenuBar::item {
                 background-color: transparent;
                 padding: 4px 8px;
             }
             QMenuBar::item:selected {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
             }
             QMenu {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
-                border: 1px solid #555555;
+                background-color: #24282C;
+                color: #D7DADD;
+                border: 1px solid #3B4148;
             }
             QMenu::item {
                 padding: 4px 20px;
             }
             QMenu::item:selected {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
             }
             QStatusBar {
-                background-color: #2B2B2B;
-                color: #FAFAFA;
-                border-top: 1px solid #555555;
+                background-color: #1B1E21;
+                color: #D7DADD;
+                border-top: 1px solid #3B4148;
             }
             QToolBar {
-                background-color: #3C3C3C;
+                background-color: #24282C;
                 border: none;
                 spacing: 2px;
                 padding: 2px;
-                border-top: 1px solid #555555;
+                border-top: 1px solid #3B4148;
             }
             QMessageBox {
-                background-color: #2B2B2B;
-                color: #FAFAFA;
+                background-color: #1B1E21;
+                color: #D7DADD;
             }
             QMessageBox QLabel {
-                color: #FAFAFA;
+                color: #D7DADD;
             }
             QMessageBox QPushButton {
-                background-color: #3C3C3C;
-                color: #FAFAFA;
+                background-color: #24282C;
+                color: #D7DADD;
                 padding: 5px 15px;
                 border: none;
-                border-radius: 3px;
+                border-radius: 2px;
             }
             QMessageBox QPushButton:hover {
-                background-color: #FFC107;
-                color: #000000;
+                background-color: #F2A900;
+                color: #121416;
             }
         """)
     
-    def setup_system_tray(self):
-        """Setup system tray icon and menu"""
-        self.tray_icon = QSystemTrayIcon(self)
-        
-        # Create a simple icon
-        pixmap = QPixmap(64, 64)
-        pixmap.fill(QColor("#FFC107"))
-        self.tray_icon.setIcon(QIcon(pixmap))
-        
-        # Create tray menu
-        tray_menu = QMenu()
-        
-        # HOTFIX: show_action/exit_action były wcześniej zmiennymi lokalnymi,
-        # do których triggered nigdy nie było podłączone - menu traya było
-        # czysto kosmetyczne. Trzymamy je jako atrybuty i emitujemy sygnały,
-        # które main.py podłącza do rzeczywistej logiki (show_normal/on_exit).
-        self.tray_show_action = QAction(tr("menu_show"), self)
-        self.tray_show_action.triggered.connect(self.tray_show_requested.emit)
-        tray_menu.addAction(self.tray_show_action)
-        
-        tray_menu.addSeparator()
-        
-        self.tray_exit_action = QAction(tr("menu_exit"), self)
-        self.tray_exit_action.triggered.connect(self.tray_exit_requested.emit)
-        tray_menu.addAction(self.tray_exit_action)
-        
-        self.tray_icon.setContextMenu(tray_menu)
-        # Kliknięcie/dwuklik na ikonie traya (nie tylko menu kontekstowe) też
-        # powinno przywracać okno.
-        self.tray_icon.activated.connect(self._on_tray_activated)
-        self.tray_icon.show()
 
-    def _on_tray_activated(self, reason):
-        if reason in (QSystemTrayIcon.ActivationReason.Trigger,
-                      QSystemTrayIcon.ActivationReason.DoubleClick):
-            self.tray_show_requested.emit()
-
-    def closeEvent(self, event):
-        """Obsługa zamknięcia okna (krzyżyk, Alt+F4, kill menedżera okien).
-
-        HOTFIX: wcześniej nie było żadnego closeEvent - zamknięcie okna
-        inaczej niż przez menu "Plik -> Zakończ" pomijało on_exit()
-        (a więc i zapis sesji do pliku tymczasowego) i zamykało proces
-        bez czyszczenia/zapisu. Emitujemy close_requested i pozwalamy
-        warstwie aplikacji (main.py) zdecydować - w tym o ewentualnym
-        zminimalizowaniu do traya zamiast zamykania."""
-        if self.settings.get("minimize_to_tray", False) and self.tray_icon and self.tray_icon.isVisible():
-            event.ignore()
-            self.hide()
-        else:
-            self.close_requested.emit()
-            event.accept()
     
     def update_line_col(self):
         """Update line and column information in status bar"""
@@ -1687,7 +1790,7 @@ class SafePadGUI(QMainWindow):
     
     def update_status(self, message, is_error=False):
         """Update status bar message"""
-        color = "#FF5555" if is_error else "#FAFAFA"
+        color = "#E5594F" if is_error else "#D7DADD"
         self.status_label.setText(message)
         self.status_label.setStyleSheet(f"color: {color};")
     

@@ -6,6 +6,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from pyserpent import serpent_cbc_encrypt, serpent_cbc_decrypt
 from cryptography.hazmat.primitives import hashes
 import argon2
+import struct
 import winreg
 import base64
 import ctypes
@@ -109,8 +110,34 @@ class Registryconf:
     }
     
     @classmethod
+    def load_legacy_params(cls):
+        """Kopia parametrów dla starych plików ({} jeśli jej nie ma)."""
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, cls.REG_PATH, 0, winreg.KEY_READ) as key:
+                return json.loads(winreg.QueryValueEx(key, "argon_legacy")[0])
+        except (OSError, ValueError):
+            return {}
+
+    @classmethod
+    def _backup_legacy_params(cls):
+        try:
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, cls.REG_PATH) as key:
+                try:
+                    winreg.QueryValueEx(key, "argon_legacy")
+                    return  # kopia już jest - nie nadpisujemy
+                except FileNotFoundError:
+                    pass
+            snapshot = {level: cls.load_argon_conf(level) for level in cls.DEFAULT_ARGON_PARAMS}
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, cls.REG_PATH) as key:
+                winreg.SetValueEx(key, "argon_legacy", 0, winreg.REG_SZ, json.dumps(snapshot))
+        except OSError as e:
+            print(f"Błąd kopii parametrów Argon2: {e}")
+
+    @classmethod
     def save_argon_conf(cls, encryption_level, params):
         """Zapisuje parametry Argon2 dla danego poziomu"""
+        # Jednorazowa kopia sprzed pierwszej zmiany - potrzebna starym plikom
+        cls._backup_legacy_params()
         try:
             key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, cls.REG_PATH)
             params_json = json.dumps(params)
@@ -342,6 +369,9 @@ class EncryptionCEO:
     
     ENCRYPTION_VERSION = "V2.0"
     CASCADE_VERSION = "V3.0"
+    # Formaty z parametrami Argon2 w nagłówku
+    ENCRYPTION_VERSION_KDF = b"V2.K"
+    CASCADE_VERSION_KDF = b"V3.K"
     SALT_SIZE = 16
     NONCE_SIZE = 12
     SERPENT_KEY_SIZE = 32
@@ -356,15 +386,16 @@ class EncryptionCEO:
         self.argon_params = Registryconf.load_argon_conf(self.encryption_level)
         self.use_cascade = (self.encryption_level == "high")
         
-    def generate_key(self, password, salt):
+    def generate_key(self, password, salt, params=None):
         """Generuje klucz AES (256 bit)"""
+        params = params or self.argon_params
         try:
             key = argon2.low_level.hash_secret_raw(
                 secret=password.encode('utf-8'),
                 salt=salt,
-                time_cost=self.argon_params['t'],
-                memory_cost=self.argon_params['m'],
-                parallelism=self.argon_params['p'],
+                time_cost=params['t'],
+                memory_cost=params['m'],
+                parallelism=params['p'],
                 hash_len=32,
                 type=argon2.low_level.Type.ID
             )
@@ -373,7 +404,7 @@ class EncryptionCEO:
             print(f"Błąd generowania klucza AES: {e}")
             raise
     
-    def generate_serpent_key(self, password, salt):
+    def generate_serpent_key(self, password, salt, params=None):
         """
         Generuje osobny klucz dla Serpent (256 bit).
 
@@ -387,14 +418,15 @@ class EncryptionCEO:
         uniemożliwiła odszyfrowanie plików zaszyfrowanych wcześniejszymi
         wersjami aplikacji.
         """
+        params = params or self.argon_params
         try:
             different_salt = bytes([b ^ 0xAA for b in salt])
             key = argon2.low_level.hash_secret_raw(
                 secret=password.encode('utf-8'),
                 salt=different_salt,
-                time_cost=self.argon_params['t'],
-                memory_cost=self.argon_params['m'],
-                parallelism=self.argon_params['p'],
+                time_cost=params['t'],
+                memory_cost=params['m'],
+                parallelism=params['p'],
                 hash_len=32,
                 type=argon2.low_level.Type.ID
             )
@@ -444,13 +476,15 @@ class EncryptionCEO:
         salt = os.urandom(self.SALT_SIZE)
         nonce = os.urandom(self.NONCE_SIZE)
         
-        key = self.generate_key(password, salt)
+        params = dict(self.argon_params)
+        key = self.generate_key(password, salt, params)
         
         aesgcm = AESGCM(key)
         encrypted_data = aesgcm.encrypt(nonce, data, None)
         
         result = (
-            self.ENCRYPTION_VERSION.encode('utf-8') +
+            self.ENCRYPTION_VERSION_KDF +
+            self._pack_params(params) +
             salt +
             nonce +
             encrypted_data
@@ -463,7 +497,8 @@ class EncryptionCEO:
         # Krok 1: Szyfrowanie AES-GCM
         aes_salt = os.urandom(self.SALT_SIZE)
         aes_nonce = os.urandom(self.NONCE_SIZE)
-        aes_key = self.generate_key(password, aes_salt)
+        params = dict(self.argon_params)
+        aes_key = self.generate_key(password, aes_salt, params)
         
         aesgcm = AESGCM(aes_key)
         aes_encrypted = aesgcm.encrypt(aes_nonce, data, None)
@@ -471,7 +506,7 @@ class EncryptionCEO:
         # Krok 2: Szyfrowanie Serpent-CBC
         serpent_salt = os.urandom(self.SALT_SIZE)
         serpent_iv = os.urandom(self.SERPENT_BLOCK_SIZE)
-        serpent_key = self.generate_serpent_key(password, serpent_salt)
+        serpent_key = self.generate_serpent_key(password, serpent_salt, params)
         
         # Padding PKCS7
         padded_data = self._pad_pkcs7(aes_encrypted, self.SERPENT_BLOCK_SIZE)
@@ -484,7 +519,8 @@ class EncryptionCEO:
         # Format: V3.0 + AES_SALT(16) + AES_NONCE(12) + SERPENT_SALT(16) + DANE
         # UWAGA: Nie zapisujemy osobno IV, bo jest w zaszyfrowanych danych
         result = (
-            self.CASCADE_VERSION.encode('utf-8') +
+            self.CASCADE_VERSION_KDF +
+            self._pack_params(params) +
             aes_salt +
             aes_nonce +
             serpent_salt +
@@ -493,21 +529,66 @@ class EncryptionCEO:
         
         return result
     
+    @staticmethod
+    def _pack_params(params):
+        return struct.pack(">IIB", params["m"], params["t"], params["p"])
+
+    @staticmethod
+    def _unpack_params(raw):
+        if len(raw) != 9:
+            raise ValueError("Dane są za krótkie albo uszkodzone")
+        m, t, p = struct.unpack(">IIB", raw)
+        # Limity chronią przed spreparowanym plikiem (np. żądanie 4 TB RAM)
+        if not (1 <= p <= 64 and 8 * p <= m <= 4 * 1024 * 1024 and 1 <= t <= 100):
+            raise ValueError("Nieprawidłowe parametry w nagłówku pliku")
+        return {"m": m, "t": t, "p": p}
+
+    def _legacy_candidates(self, levels):
+        """Parametry, którymi mógł powstać plik w starym formacie."""
+        sources = [
+            Registryconf.load_legacy_params(),
+            {level: Registryconf.load_argon_conf(level) for level in levels},
+            Registryconf.DEFAULT_ARGON_PARAMS,
+        ]
+        candidates = []
+        for source in sources:
+            for level in levels:
+                params = source.get(level)
+                if params and params not in candidates:
+                    candidates.append(params)
+        return candidates
+
     def decrypt_data(self, password, encrypted_data):
-        """Odszyfrowuje dane"""
+        """Odszyfrowuje dane (nowe i stare formaty)."""
         if len(encrypted_data) < 4:
             raise ValueError("Dane są za krótkie")
-            
-        version = encrypted_data[:4].decode('utf-8')
-        
-        if version == self.CASCADE_VERSION:
-            return self._decrypt_cascade(password, encrypted_data)
-        elif version == self.ENCRYPTION_VERSION:
-            return self._decrypt_aes_only(password, encrypted_data)
+
+        version = encrypted_data[:4]
+
+        if version in (self.CASCADE_VERSION_KDF, self.ENCRYPTION_VERSION_KDF):
+            header = 4 + struct.calcsize(">IIB")
+            params = self._unpack_params(encrypted_data[4:header])
+            decrypt = (self._decrypt_cascade if version == self.CASCADE_VERSION_KDF
+                       else self._decrypt_aes_only)
+            # Reszta układu jest jak w starym formacie (4 bajty wersji + dane)
+            return decrypt(password, version + encrypted_data[header:], params)
+
+        if version == self.CASCADE_VERSION.encode('utf-8'):
+            decrypt, levels = self._decrypt_cascade, ("high",)
+        elif version == self.ENCRYPTION_VERSION.encode('utf-8'):
+            decrypt, levels = self._decrypt_aes_only, ("medium", "low")
         else:
-            raise ValueError(f"Nieobsługiwana wersja szyfrowania: {version}")
-    
-    def _decrypt_aes_only(self, password, encrypted_data):
+            raise ValueError("Nieobsługiwana wersja szyfrowania")
+
+        error = ValueError("Nieprawidłowe hasło lub uszkodzone dane")
+        for params in self._legacy_candidates(levels):
+            try:
+                return decrypt(password, encrypted_data, params)
+            except ValueError as e:
+                error = e
+        raise error
+
+    def _decrypt_aes_only(self, password, encrypted_data, params):
         """Odszyfrowanie tylko AES-GCM"""
         header_size = 4 + self.SALT_SIZE + self.NONCE_SIZE
         if len(encrypted_data) < header_size:
@@ -518,7 +599,7 @@ class EncryptionCEO:
         ciphertext = encrypted_data[header_size:]
         
         try:
-            key = self.generate_key(password, salt)
+            key = self.generate_key(password, salt, params)
             aesgcm = AESGCM(key)
             decrypted_data = aesgcm.decrypt(nonce, ciphertext, None)
         except Exception:
@@ -526,7 +607,7 @@ class EncryptionCEO:
 
         return decrypted_data
     
-    def _decrypt_cascade(self, password, encrypted_data):
+    def _decrypt_cascade(self, password, encrypted_data, params):
         """
         Odszyfrowanie kaskadowe: najpierw Serpent-CBC, potem AES-GCM
         Format: V3.0 + AES_SALT(16) + AES_NONCE(12) + SERPENT_SALT(16) + ZASZYFROWANE_DANE
@@ -565,8 +646,8 @@ class EncryptionCEO:
 
 
         try:
-            serpent_key = self.generate_serpent_key(password, serpent_salt)
-            aes_key = self.generate_key(password, aes_salt)
+            serpent_key = self.generate_serpent_key(password, serpent_salt, params)
+            aes_key = self.generate_key(password, aes_salt, params)
         except Exception:
             raise ValueError(generic_error)
 
